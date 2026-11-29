@@ -4,3 +4,4 @@
 design/
 refs/
 .playwright-mcp/
+.agents/

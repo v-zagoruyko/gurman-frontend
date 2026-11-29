@@ -54,23 +54,26 @@ class DeliveryPhotosTest(unittest.TestCase):
         menu = MenuParser()
         menu.feed((ROOT / 'delivery/index.html').read_text())
         expected = {
-            'pork-neck': [('200', '300', 'pork-neck-200g.webp'), ('1000', '1430', 'pork-neck.webp')],
-            'pork-ribs': [('200', '300', 'pork-ribs-200g.webp'), ('1000', '1430', 'pork-ribs-1kg.webp')],
-            'chicken-assortment': [('200', '260', 'chicken-assortment.webp'), ('1000', '950', 'chicken-assortment-1kg.webp')],
-            'pork-loin': [('200', '300', 'pork-loin-200g.webp'), ('1000', '1430', 'pork-loin-1kg.webp')],
-            'chicken-fillet': [('200', '280', 'chicken-fillet.webp'), ('1000', '1100', 'chicken-fillet-1kg.webp')],
-            'lamb-on-bone': [('150', '650', 'lamb-on-bone.webp'), ('750', '3250', 'lamb-on-bone-750g.webp')],
-            'chicken-wings': [('200', '280', 'chicken-wings.webp'), ('1000', '1000', 'chicken-wings-1kg.webp')],
-            'salmon-steak': [('150', '450', 'salmon-steak.webp'), ('750', '2250', None)],
-            'lyulya-pork-beef': [('200', '390', 'lyulya-pork-beef-200g.webp'), ('1000', '1400', 'lyulya-pork-beef-1kg.webp')],
-            'lyulya-beef-lamb': [('200', '690', 'lyulya-beef-lamb.webp'), ('1000', '2500', 'lyulya-beef-lamb-1kg.webp')],
-            'lyulya-chicken': [('200', '390', 'lyulya-chicken-200g.webp'), ('1000', '1500', None)],
+            'pork-neck': [('200', 'pork-neck-200g.webp'), ('1000', 'pork-neck.webp')],
+            'pork-ribs': [('200', 'pork-ribs-200g.webp'), ('1000', 'pork-ribs-1kg.webp')],
+            'chicken-assortment': [('200', 'chicken-assortment.webp'), ('1000', 'chicken-assortment-1kg.webp')],
+            'pork-loin': [('200', 'pork-loin-200g.webp'), ('1000', 'pork-loin-1kg.webp')],
+            'chicken-fillet': [('200', 'chicken-fillet.webp'), ('1000', 'chicken-fillet-1kg.webp')],
+            'lamb-on-bone': [('150', 'lamb-on-bone.webp'), ('750', 'lamb-on-bone-750g.webp')],
+            'chicken-wings': [('200', 'chicken-wings.webp'), ('1000', 'chicken-wings-1kg.webp')],
+            'salmon-steak': [('150', 'salmon-steak.webp'), ('750', None)],
+            'lyulya-pork-beef': [('200', 'lyulya-pork-beef-200g.webp'), ('1000', 'lyulya-pork-beef-1kg.webp')],
+            'lyulya-beef-lamb': [('200', 'lyulya-beef-lamb.webp'), ('1000', 'lyulya-beef-lamb-1kg.webp')],
+            'lyulya-chicken': [('200', 'lyulya-chicken-200g.webp'), ('1000', None)],
         }
         self.assertEqual({dish for dish, portions in menu.portions.items() if portions}, set(expected))
         for dish, portions in expected.items():
             with self.subTest(dish=dish):
-                actual = [(p['weight'], p['prices'], p['images']) for p in menu.portions[dish]]
-                self.assertEqual(actual, [(weight, [price], ['/assets/menu/' + photo] if photo else []) for weight, price, photo in portions])
+                actual = [(p['weight'], p['images']) for p in menu.portions[dish]]
+                self.assertEqual(actual, [(weight, ['/assets/menu/' + photo] if photo else []) for weight, photo in portions])
+                for portion in menu.portions[dish]:
+                    self.assertEqual(len(portion['prices']), 1)
+                    self.assertGreater(int(portion['prices'][0]), 0)
 
     def test_salmon_labels_the_missing_portion_photo(self):
         html = (ROOT / 'delivery/index.html').read_text()

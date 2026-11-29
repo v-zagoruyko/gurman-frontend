@@ -12,7 +12,11 @@ env:
   APP_DIR: /opt/apps/gurman
 
 jobs:
+  verify-menu:
+    uses: ./.github/workflows/menu.yml
+
   build:
+    needs: verify-menu
     runs-on: ubuntu-latest
     permissions:
       contents: read

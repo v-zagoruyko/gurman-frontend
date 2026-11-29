@@ -4,6 +4,10 @@
 
 This is a static Russian-language site for the Gurman restaurant in Tyumen. The banquet landing page lives in `index.html` and `styles.css`. The takeaway menu at `/delivery/` has its own `delivery/index.html` and `delivery/styles.css`. Page-specific JavaScript is inline. Use `assets/gallery/` for gallery photos, `assets/menu/` for dish photos, and `files/` for downloadable menus and QR assets. Tests live in `tests/`.
 
+## Menu Releases
+
+The Figma file «Гурман» owns the banquet menu on «04 — Меню», including the Caucasian section and photo pages. «Мини 2» on «05 — Мини» owns the takeaway menu. Make menu edits in Figma and publish batches using the local export in [docs/menu-release.md](docs/menu-release.md). Commit the generated PDFs, release manifests, and website updates in one release PR.
+
 ## Local Development
 
 - `python3 -m http.server 8080 --bind 127.0.0.1` serves the repository for quick checks of `/` and `/delivery/`.
