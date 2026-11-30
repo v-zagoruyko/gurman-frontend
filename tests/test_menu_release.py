@@ -7,6 +7,53 @@ from scripts import menu_release
 
 
 class MenuReleaseTest(unittest.TestCase):
+    def test_rectangular_alpha_mask_becomes_a_clip(self):
+        from io import BytesIO
+
+        from pypdf import PdfWriter
+        from pypdf.generic import DictionaryObject, NameObject, StreamObject
+
+        def pdf_object(**entries):
+            return DictionaryObject({
+                NameObject('/' + key): NameObject(value) if isinstance(value, str) else value
+                for key, value in entries.items()
+            })
+
+        writer = PdfWriter()
+        page = writer.add_blank_page(595, 842)
+        mask = StreamObject()
+        mask.update(pdf_object(
+            Subtype='/Form', Group=pdf_object(S='/Transparency'), BBox=page.mediabox,
+        ))
+        mask.set_data(b'0 g\n48 583 m\n547 583 l\n547 64 l\n48 64 l\n48 583 l\nf\n')
+        mask_ref = writer._add_object(mask.flate_encode())
+        artwork = StreamObject()
+        artwork.update(pdf_object(Subtype='/Form', BBox=page.mediabox))
+        artwork.set_data(b'0 g 0 0 100 100 re f')
+        page[NameObject('/Resources')] = pdf_object(
+            XObject=pdf_object(Artwork=writer._add_object(artwork.flate_encode())),
+            ExtGState=pdf_object(
+                Mask=pdf_object(Type='/ExtGState', SMask=pdf_object(S='/Alpha', G=mask_ref)),
+                Reset=pdf_object(Type='/ExtGState', SMask='/None'),
+                Other=pdf_object(SMask=pdf_object(S='/Luminosity', G=mask_ref)),
+            ),
+        )
+        contents = StreamObject()
+        contents.set_data(b'/Other gs\n/Artwork Do\n/Mask gs\n/Artwork Do\n/Reset gs\n')
+        page.replace_contents(contents.flate_encode())
+        source = BytesIO()
+        writer.write(source)
+
+        result = menu_release.normalize_banquet_clipping(source.getvalue())
+        operations = menu_release.pdf_document(result).pages[0].get_contents().operations
+        self.assertEqual(
+            [operator for _, operator in operations],
+            [b'gs', b'Do', b'gs', b'q', b'm', b'l', b'l', b'l', b'l', b'W', b'n', b'Do', b'Q', b'gs'],
+        )
+        self.assertEqual(operations[4][0], [48, 583])
+        self.assertEqual(operations[0][0], ['/Other'])
+        self.assertEqual(menu_release.normalize_banquet_clipping(result), result)
+
     def test_versioned_urls_update_plain_and_share_links(self):
         value = 'href="/files/menu-banquet.pdf?v=abc123" url=%2Ffiles%2Fmenu-banquet.pdf%3Fv%3Dabc123'
         digest = sha256(b'PDF').hexdigest()[:12]
