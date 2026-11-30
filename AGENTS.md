@@ -20,7 +20,7 @@ Match nearby indentation. Use two spaces for CSS declarations and nested markup 
 
 ## Testing
 
-Run `python3 -B -m unittest discover -s tests -v`. Use `test_*.py` filenames and `test_*` methods. The suite checks local dish photos, portion markup, and active-section navigation. The navigation test requires `node` on PATH. For visual changes, check narrow mobile and desktop widths, including sticky navigation and anchor landing on the takeaway page.
+Run `uv run --with-requirements scripts/requirements-menu.txt python -B -m unittest discover -s tests -v`. Use `test_*.py` filenames and `test_*` methods. The suite checks local dish photos, portion markup, and active-section navigation. The navigation test requires `node` on PATH. For visual changes, check narrow mobile and desktop widths, including sticky navigation and anchor landing on the takeaway page.
 
 ## Commits and Pull Requests
 

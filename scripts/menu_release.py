@@ -1,11 +1,13 @@
 """Export a reviewed Figma menu locally and verify the published files without Figma."""
 import argparse
 import base64
+from collections import Counter, defaultdict
 from contextlib import suppress
 from hashlib import sha256
 from html import escape
 from io import BytesIO
 import json
+from math import hypot
 import os
 from pathlib import Path
 from queue import Empty, Queue
@@ -13,10 +15,11 @@ import re
 import signal
 import subprocess
 import sys
-from tempfile import NamedTemporaryFile, TemporaryDirectory
+from tempfile import NamedTemporaryFile
 from threading import Thread
 from time import sleep
 from uuid import uuid4
+import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
 FILE_KEY = 'ItvpTWtoLQQQJesbskHPv4'
@@ -285,127 +288,110 @@ def join_pdfs(pages):
     return result.getvalue()
 
 
-PDF_COORD = rb'-?(?:\d+(?:\.\d*)?|\.\d+)'
-RECTANGULAR_ALPHA_MASK = re.compile(
-    rb'\s*0 g\s+(?P<path>(?P<left>' + PDF_COORD + rb') (?P<top>' + PDF_COORD + rb') m\s+'
-    rb'(?P<right>' + PDF_COORD + rb') (?P=top) l\s+'
-    rb'(?P=right) (?P<bottom>' + PDF_COORD + rb') l\s+'
-    rb'(?P=left) (?P=bottom) l\s+(?P=left) (?P=top) l)\s+f\s*'
-)
-MASKED_FORM = re.compile(rb'^(/\w+) gs\n(/\w+ Do)\n(?=(/\w+) gs(?:\n|$))', re.MULTILINE)
+def replace_image_stream(document, xref, data, size, pdf_filter):
+    document.update_stream(xref, data, compress=False)
+    for key, value in {
+        'Width': str(size[0]), 'Height': str(size[1]), 'Filter': pdf_filter, 'DecodeParms': 'null',
+    }.items():
+        document.xref_set_key(xref, key, value)
 
 
-def rectangular_alpha_clip(state):
-    from decimal import Decimal
+def resize_photo_mask(document, xref, original_size, size):
+    from PIL import Image
 
-    if '/SMask' not in state or set(state) - {'/Type', '/SMask'}:
+    expected = {
+        'ColorSpace': '/DeviceGray', 'Decode': 'null', 'BitsPerComponent': '8',
+        'Width': str(original_size[0]), 'Height': str(original_size[1]),
+    }
+    if any(document.xref_get_key(xref, key)[1] != value for key, value in expected.items()):
         return None
-    mask = state['/SMask']
-    if not isinstance(mask, dict) or set(mask) != {'/S', '/G'} or mask['/S'] != '/Alpha':
+    pixels = document.xref_stream(xref)
+    if len(pixels) != original_size[0] * original_size[1]:
         return None
-    form = mask['/G']
-    group = form.get('/Group', {})
-    if (form.get('/Subtype') != '/Form' or '/OC' in form or '/Ref' in form
-            or form.get('/Matrix', [1, 0, 0, 1, 0, 0]) != [1, 0, 0, 1, 0, 0]
-            or group.get('/S') != '/Transparency' or set(group) - {'/Type', '/S'}):
-        return None
-    match = RECTANGULAR_ALPHA_MASK.fullmatch(form.get_data())
-    if not match:
-        return None
-    left, top, right, bottom = [
-        Decimal(match[name].decode('ascii')) for name in ('left', 'top', 'right', 'bottom')
-    ]
-    x0, y0, x1, y1 = form['/BBox']
-    if x0 <= left < right <= x1 and y0 <= bottom < top <= y1:
-        return match['path'] + b' W n'
-    return None
+    with Image.frombytes('L', original_size, pixels) as alpha:
+        return zlib.compress(alpha.resize(size, Image.Resampling.LANCZOS).tobytes(), 9)
 
 
-def normalize_banquet_clipping(pdf):
-    from pypdf import PdfWriter
-    from pypdf.generic import StreamObject
+def compress_photo(document, xref, mask, width_points, height_points):
+    from PIL import Image
 
-    # PDFKit can hide a form under Ghostscript's rectangular alpha mask.
-    writer = PdfWriter(clone_from=pdf_document(pdf))
-    changed = False
-    for page in writer.pages:
-        states = page['/Resources'].get('/ExtGState')
-        if states is None or '/Contents' not in page:
-            continue
-        states = states.get_object()
+    pdf_filter = document.xref_get_key(xref, 'Filter')[1].replace(' ', '')
+    if pdf_filter not in {'/DCTDecode', '[/DCTDecode]'}:
+        return False
+    if any(document.xref_get_key(xref, key)[1] != 'null'
+           for key in ('Decode', 'DecodeParms', 'Mask', 'Alternates')):
+        return False
 
-        def replace_mask(match):
-            mask, form, reset = match.groups()
-            reset_name = reset.decode('ascii')
-            mask_name = mask.decode('ascii')
-            if reset_name not in states or mask_name not in states:
-                return match[0]
-            reset_state = states[reset_name]
-            if reset_state.get('/SMask') != '/None' or set(reset_state) - {'/Type', '/SMask'}:
-                return match[0]
-            clip = rectangular_alpha_clip(states[mask_name])
-            if clip is None:
-                return match[0]
-            return b'\n'.join((reset + b' gs', b'q', clip, form, b'Q', b''))
+    original = document.xref_stream_raw(xref)
+    with Image.open(BytesIO(original)) as image:
+        scale = max(width_points / image.width, height_points / image.height)
+        if image.mode != 'RGB' or scale <= 0 or 72 / scale <= 220:
+            return False
+        ratio = scale * 175 / 72
+        size = tuple(max(1, round(dimension * ratio)) for dimension in image.size)
+        output = BytesIO()
+        image.resize(size, Image.Resampling.LANCZOS).save(
+            output, 'JPEG', quality=86, optimize=True, icc_profile=image.info.get('icc_profile'),
+        )
+        photo = output.getvalue()
+        mask_data = resize_photo_mask(document, mask, image.size, size) if mask else None
 
-        contents = page.get_contents().get_data()
-        normalized = MASKED_FORM.sub(replace_mask, contents)
-        if normalized != contents:
-            stream = StreamObject()
-            stream.set_data(normalized)
-            page.replace_contents(stream.flate_encode())
-            changed = True
-    if not changed:
-        return pdf
+    if mask and mask_data is None:
+        return False
+    original_size = len(original) + (len(document.xref_stream_raw(mask)) if mask else 0)
+    if len(photo) + len(mask_data or b'') >= original_size:
+        return False
 
-    result = BytesIO()
-    writer.write(result)
-    return result.getvalue()
+    replace_image_stream(document, xref, photo, size, '/DCTDecode')
+    if mask:
+        replace_image_stream(document, mask, mask_data, size, '/FlateDecode')
+    return True
 
 
-def optimize_banquet(pdf):
-    with TemporaryDirectory(prefix='gurman-menu-') as temp:
-        source = Path(temp) / 'source.pdf'
-        target = Path(temp) / 'menu.pdf'
-        source.write_bytes(pdf)
-        try:
-            subprocess.run([
-                'gs', '-q', '-dSAFER', '-dBATCH', '-dNOPAUSE', '-sDEVICE=pdfwrite',
-                '-dPDFSETTINGS=/ebook', '-dColorImageResolution=175', '-dGrayImageResolution=175',
-                '-dAutoRotatePages=/None', '-dOmitInfoDate=true',
-                f'-sOutputFile={target}', str(source),
-            ], check=True)
-        except FileNotFoundError as exc:
-            raise ReleaseError('Install Ghostscript (gs) to export the web-size banquet PDF') from exc
-        except subprocess.CalledProcessError as exc:
-            raise ReleaseError('Ghostscript failed to prepare the banquet PDF') from exc
-        return normalize_banquet_clipping(preserve_banquet_text(pdf, target.read_bytes()))
+def compress_banquet_photos(pdf):
+    import pymupdf
 
+    with pymupdf.open(stream=pdf) as document:
+        page_contents = [page.read_contents() for page in document]
+        sizes = {}
+        masks = {}
+        digests = {}
+        for page in document:
+            # Image hashes can match more than one PDF object, even with different masks.
+            resources = defaultdict(set)
+            for xref, mask, *_ in page.get_images():
+                masks[xref] = mask
+                if xref not in digests:
+                    digests[xref] = pymupdf.Pixmap(document, xref).digest
+                resources[digests[xref]].add(xref)
 
-def preserve_banquet_text(original, optimized):
-    from pypdf import PdfWriter
+            for info in page.get_image_info(hashes=True):
+                a, b, c, d, _, _ = info['transform']
+                for xref in resources.get(info['digest'], ()):
+                    width, height = sizes.get(xref, (0, 0))
+                    sizes[xref] = (max(width, hypot(a, b)), max(height, hypot(c, d)))
 
-    source = pdf_document(original)
-    compressed = pdf_document(optimized)
-    if len(source.pages) != len(compressed.pages):
-        raise ReleaseError('Banquet PDF changed page count during compression')
-    unchanged = [
-        a.extract_text() == b.extract_text()
-        and list(a.mediabox) == list(b.mediabox)
-        for a, b in zip(source.pages, compressed.pages)
-    ]
-    if all(unchanged):
-        return optimized
+        mask_uses = Counter(mask for mask in masks.values() if mask)
+        changed = False
+        for xref, (width, height) in sizes.items():
+            mask = masks.get(xref, 0)
+            # A shared mask can belong to another image that keeps its original dimensions.
+            if xref in mask_uses or (mask and (
+                mask_uses[mask] != 1 or mask in sizes
+                or document.xref_get_key(mask, 'Matte')[1] != 'null'
+            )):
+                continue
+            if compress_photo(document, xref, mask, width, height):
+                changed = True
 
-    # Some Figma font subsets lose their Unicode mapping when Ghostscript rewrites them.
-    writer = PdfWriter()
-    for index, use_compressed in enumerate(unchanged):
-        document = compressed if use_compressed else source
-        writer.append(document, pages=[index], import_outline=False)
-    result = BytesIO()
-    writer.add_metadata({'/Producer': 'Gurman menu release'})
-    writer.write(result)
-    return result.getvalue()
+        if not changed:
+            return pdf
+
+        compressed = document.tobytes(no_new_id=True)
+        with pymupdf.open(stream=compressed) as result:
+            if page_contents != [page.read_contents() for page in result]:
+                raise ReleaseError('Photo compression changed PDF page contents')
+        return compressed if len(compressed) < len(pdf) else pdf
 
 
 def export_menu(bridge, menu):
@@ -422,7 +408,7 @@ def export_menu(bridge, menu):
         pages.append(pdf)
     if bridge.snapshot(request) != frames:
         raise ReleaseError('Figma menu changed during export. Export again once edits are complete.')
-    data = pages[0] if menu == 'takeaway' else optimize_banquet(join_pdfs(pages))
+    data = pages[0] if menu == 'takeaway' else compress_banquet_photos(join_pdfs(pages))
     if len(pdf_document(data).pages) != len(frames):
         raise ReleaseError(f'Incomplete {menu} PDF')
     manifest = {'schema': 1, 'file_key': FILE_KEY, 'page_id': page_id, 'frames': frames,
