@@ -7,52 +7,68 @@ from scripts import menu_release
 
 
 class MenuReleaseTest(unittest.TestCase):
-    def test_rectangular_alpha_mask_becomes_a_clip(self):
+    def test_banquet_photo_compression_preserves_page_and_mask_references(self):
         from io import BytesIO
 
-        from pypdf import PdfWriter
-        from pypdf.generic import DictionaryObject, NameObject, StreamObject
+        from PIL import Image, ImageCms
+        import pymupdf
 
-        def pdf_object(**entries):
-            return DictionaryObject({
-                NameObject('/' + key): NameObject(value) if isinstance(value, str) else value
-                for key, value in entries.items()
-            })
-
-        writer = PdfWriter()
-        page = writer.add_blank_page(595, 842)
-        mask = StreamObject()
-        mask.update(pdf_object(
-            Subtype='/Form', Group=pdf_object(S='/Transparency'), BBox=page.mediabox,
-        ))
-        mask.set_data(b'0 g\n48 583 m\n547 583 l\n547 64 l\n48 64 l\n48 583 l\nf\n')
-        mask_ref = writer._add_object(mask.flate_encode())
-        artwork = StreamObject()
-        artwork.update(pdf_object(Subtype='/Form', BBox=page.mediabox))
-        artwork.set_data(b'0 g 0 0 100 100 re f')
-        page[NameObject('/Resources')] = pdf_object(
-            XObject=pdf_object(Artwork=writer._add_object(artwork.flate_encode())),
-            ExtGState=pdf_object(
-                Mask=pdf_object(Type='/ExtGState', SMask=pdf_object(S='/Alpha', G=mask_ref)),
-                Reset=pdf_object(Type='/ExtGState', SMask='/None'),
-                Other=pdf_object(SMask=pdf_object(S='/Luminosity', G=mask_ref)),
-            ),
+        icc_profile = ImageCms.ImageCmsProfile(ImageCms.createProfile('sRGB')).tobytes()
+        image = BytesIO()
+        Image.effect_noise((512, 512), 50).convert('RGB').save(
+            image, 'JPEG', quality=95, icc_profile=icc_profile,
         )
-        contents = StreamObject()
-        contents.set_data(b'/Other gs\n/Artwork Do\n/Mask gs\n/Artwork Do\n/Reset gs\n')
-        page.replace_contents(contents.flate_encode())
-        source = BytesIO()
-        writer.write(source)
+        mask = BytesIO()
+        Image.linear_gradient('L').resize((512, 512)).save(mask, 'PNG')
 
-        result = menu_release.normalize_banquet_clipping(source.getvalue())
-        operations = menu_release.pdf_document(result).pages[0].get_contents().operations
-        self.assertEqual(
-            [operator for _, operator in operations],
-            [b'gs', b'Do', b'gs', b'q', b'm', b'l', b'l', b'l', b'l', b'W', b'n', b'Do', b'Q', b'gs'],
-        )
-        self.assertEqual(operations[4][0], [48, 583])
-        self.assertEqual(operations[0][0], ['/Other'])
-        self.assertEqual(menu_release.normalize_banquet_clipping(result), result)
+        with pymupdf.open() as source:
+            page = source.new_page()
+            photo_xref = page.insert_image(
+                pymupdf.Rect(0, 0, 100, 100), stream=image.getvalue(), mask=mask.getvalue(),
+            )
+            mask_xref = page.get_images()[0][1]
+            source.xref_set_key(mask_xref, 'ColorSpace', '/DeviceGray')
+            page.insert_text((48, 160), 'Banquet menu')
+            original = source.tobytes()
+
+        compressed = menu_release.compress_banquet_photos(original)
+        self.assertLess(len(compressed), len(original))
+        with pymupdf.open(stream=original) as before, pymupdf.open(stream=compressed) as after:
+            self.assertEqual(after[0].read_contents(), before[0].read_contents())
+            self.assertEqual(after[0].get_fonts(), before[0].get_fonts())
+            self.assertEqual(after[0].get_text(), before[0].get_text())
+            old_photo, old_mask, *_ = before[0].get_images()[0]
+            new_photo, new_mask, width, height, *_ = after[0].get_images()[0]
+            self.assertEqual((old_photo, old_mask), (new_photo, new_mask))
+            self.assertEqual(new_photo, photo_xref)
+            self.assertEqual((width, height), (243, 243))
+            self.assertEqual(len(after.xref_stream(new_mask)), width * height)
+            with Image.open(BytesIO(after.xref_stream_raw(new_photo))) as jpeg:
+                self.assertEqual(jpeg.info['icc_profile'], icc_profile)
+            self.assertEqual(after.xref_get_key(new_photo, 'ColorSpace'),
+                             before.xref_get_key(old_photo, 'ColorSpace'))
+            self.assertEqual(menu_release.compress_banquet_photos(compressed), compressed)
+
+    def test_banquet_photo_compression_respects_largest_duplicate_placement(self):
+        from io import BytesIO
+
+        from PIL import Image
+        import pymupdf
+
+        image = BytesIO()
+        Image.effect_noise((512, 512), 50).convert('RGB').save(image, 'JPEG', quality=95)
+        with pymupdf.open() as document:
+            first = document.new_page()
+            xref = first.insert_image(pymupdf.Rect(0, 0, 100, 100), stream=image.getvalue())
+            duplicate = document.get_new_xref()
+            document.update_object(duplicate, '<<>>')
+            document.xref_copy(xref, duplicate)
+            second = document.new_page()
+            second.insert_image(pymupdf.Rect(0, 0, 300, 300), xref=xref)
+            second.insert_image(pymupdf.Rect(0, 310, 100, 410), xref=duplicate)
+            original = document.tobytes()
+
+        self.assertEqual(menu_release.compress_banquet_photos(original), original)
 
     def test_versioned_urls_update_plain_and_share_links(self):
         value = 'href="/files/menu-banquet.pdf?v=abc123" url=%2Ffiles%2Fmenu-banquet.pdf%3Fv%3Dabc123'
