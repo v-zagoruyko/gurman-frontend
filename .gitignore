@@ -5,3 +5,5 @@ design/
 refs/
 .playwright-mcp/
 .agents/
+/AGENTS.md
+/motion/
