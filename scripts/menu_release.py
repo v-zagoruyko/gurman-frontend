@@ -285,6 +285,84 @@ def join_pdfs(pages):
     return result.getvalue()
 
 
+PDF_COORD = rb'-?(?:\d+(?:\.\d*)?|\.\d+)'
+RECTANGULAR_ALPHA_MASK = re.compile(
+    rb'\s*0 g\s+(?P<path>(?P<left>' + PDF_COORD + rb') (?P<top>' + PDF_COORD + rb') m\s+'
+    rb'(?P<right>' + PDF_COORD + rb') (?P=top) l\s+'
+    rb'(?P=right) (?P<bottom>' + PDF_COORD + rb') l\s+'
+    rb'(?P=left) (?P=bottom) l\s+(?P=left) (?P=top) l)\s+f\s*'
+)
+MASKED_FORM = re.compile(rb'^(/\w+) gs\n(/\w+ Do)\n(?=(/\w+) gs(?:\n|$))', re.MULTILINE)
+
+
+def rectangular_alpha_clip(state):
+    from decimal import Decimal
+
+    if '/SMask' not in state or set(state) - {'/Type', '/SMask'}:
+        return None
+    mask = state['/SMask']
+    if not isinstance(mask, dict) or set(mask) != {'/S', '/G'} or mask['/S'] != '/Alpha':
+        return None
+    form = mask['/G']
+    group = form.get('/Group', {})
+    if (form.get('/Subtype') != '/Form' or '/OC' in form or '/Ref' in form
+            or form.get('/Matrix', [1, 0, 0, 1, 0, 0]) != [1, 0, 0, 1, 0, 0]
+            or group.get('/S') != '/Transparency' or set(group) - {'/Type', '/S'}):
+        return None
+    match = RECTANGULAR_ALPHA_MASK.fullmatch(form.get_data())
+    if not match:
+        return None
+    left, top, right, bottom = [
+        Decimal(match[name].decode('ascii')) for name in ('left', 'top', 'right', 'bottom')
+    ]
+    x0, y0, x1, y1 = form['/BBox']
+    if x0 <= left < right <= x1 and y0 <= bottom < top <= y1:
+        return match['path'] + b' W n'
+    return None
+
+
+def normalize_banquet_clipping(pdf):
+    from pypdf import PdfWriter
+    from pypdf.generic import StreamObject
+
+    # PDFKit can hide a form under Ghostscript's rectangular alpha mask.
+    writer = PdfWriter(clone_from=pdf_document(pdf))
+    changed = False
+    for page in writer.pages:
+        states = page['/Resources'].get('/ExtGState')
+        if states is None or '/Contents' not in page:
+            continue
+        states = states.get_object()
+
+        def replace_mask(match):
+            mask, form, reset = match.groups()
+            reset_name = reset.decode('ascii')
+            mask_name = mask.decode('ascii')
+            if reset_name not in states or mask_name not in states:
+                return match[0]
+            reset_state = states[reset_name]
+            if reset_state.get('/SMask') != '/None' or set(reset_state) - {'/Type', '/SMask'}:
+                return match[0]
+            clip = rectangular_alpha_clip(states[mask_name])
+            if clip is None:
+                return match[0]
+            return b'\n'.join((reset + b' gs', b'q', clip, form, b'Q', b''))
+
+        contents = page.get_contents().get_data()
+        normalized = MASKED_FORM.sub(replace_mask, contents)
+        if normalized != contents:
+            stream = StreamObject()
+            stream.set_data(normalized)
+            page.replace_contents(stream.flate_encode())
+            changed = True
+    if not changed:
+        return pdf
+
+    result = BytesIO()
+    writer.write(result)
+    return result.getvalue()
+
+
 def optimize_banquet(pdf):
     with TemporaryDirectory(prefix='gurman-menu-') as temp:
         source = Path(temp) / 'source.pdf'
@@ -301,7 +379,7 @@ def optimize_banquet(pdf):
             raise ReleaseError('Install Ghostscript (gs) to export the web-size banquet PDF') from exc
         except subprocess.CalledProcessError as exc:
             raise ReleaseError('Ghostscript failed to prepare the banquet PDF') from exc
-        return preserve_banquet_text(pdf, target.read_bytes())
+        return normalize_banquet_clipping(preserve_banquet_text(pdf, target.read_bytes()))
 
 
 def preserve_banquet_text(original, optimized):
