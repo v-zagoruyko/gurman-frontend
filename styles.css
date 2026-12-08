@@ -236,16 +236,16 @@ a.row:hover .r { text-decoration: underline; text-underline-offset: 0.25em; text
 .sec-dark { background: var(--accent-deep); color: #EADCD8; }
 .sec-dark :focus-visible { outline-color: #fff; }
 .dlv { padding: 4rem 0; }
-.dlv-grid { display: grid; gap: 2.5rem; grid-template-areas: "text" "cover" "act"; }
+.dlv-grid { display: grid; gap: 2.5rem; grid-template-areas: "text" "act"; }
 .dlv-text { grid-area: text; max-width: 38rem; }
 .dlv-kicker { font: 400 0.875rem/1.4 var(--label); letter-spacing: 0.3em; text-transform: uppercase; color: #D9BFC8; }
 .dlv h2 { margin-top: 0.75rem; font: 400 2.375rem/1.15 var(--head); color: #fff; text-wrap: balance; }
 .dlv .lead { color: #EADCD8; }
 .dlv-note { margin-top: 1.5rem; padding-left: 1rem; border-left: 2px solid var(--dot); font-size: 1.0625rem; line-height: 1.6; color: #EADCD8; text-wrap: pretty; }
-.dlv-cover { grid-area: cover; position: relative; width: 100%; max-width: 30rem; padding-bottom: 3rem; }
+.dlv-cover { display: none; grid-area: cover; position: relative; width: 100%; }
 .dlv-cover img { display: block; height: auto; object-fit: cover; }
-.dlv-cover img:nth-child(1) { width: 82%; margin-left: auto; aspect-ratio: 1; }
-.dlv-cover img:nth-child(2) { position: absolute; left: 0; bottom: 0; width: 50%; aspect-ratio: 1; border: 0.5rem solid var(--accent-deep); }
+.dlv-cover img:nth-child(1) { margin-left: auto; }
+.dlv-cover img:nth-child(2) { position: absolute; left: 0; bottom: 0; aspect-ratio: 1; border: solid var(--accent-deep); }
 .dlv-act { grid-area: act; display: grid; gap: 0.75rem; }
 .dlv-act .btn { width: min(100%, 30rem); }
 .dlv .btn-fill { background: var(--bg); border-color: var(--bg); color: var(--accent-deep); }
@@ -358,7 +358,7 @@ a.row:hover .r { text-decoration: underline; text-underline-offset: 0.25em; text
   .dlv { padding: 6rem 0; }
   .dlv-grid { grid-template-columns: 1.15fr 0.85fr; grid-template-areas: "text cover" "act cover"; column-gap: 4rem; row-gap: 2.5rem; align-items: center; }
   .dlv h2 { font-size: 3.5rem; }
-  .dlv-cover { justify-self: center; max-width: 32rem; padding-bottom: 4rem; }
+  .dlv-cover { display: block; justify-self: center; max-width: 32rem; padding-bottom: 4rem; }
   .dlv-cover img:nth-child(1) { width: 80%; aspect-ratio: 4 / 5; }
   .dlv-cover img:nth-child(2) { width: 52%; border-width: 0.75rem; }
   .head h2 { font-size: 3.5rem; }
