@@ -1,4 +1,5 @@
 """Exercise the actual inline navigation script with anchor landing geometry."""
+import json
 from pathlib import Path
 import re
 import subprocess
@@ -13,6 +14,9 @@ class DeliveryNavigationTest(unittest.TestCase):
         match = re.search(r'<script>(.*?)</script>', html, re.S)
         assert match is not None, 'Delivery navigation script is missing'
         script = match.group(1)
+        nav_markup = html.split('<nav class="menu-nav"', 1)[1].split('</nav>', 1)[0]
+        ids = re.findall(r'href="#([^"]+)"', nav_markup)
+        self.assertEqual(ids[-1], 'sauces')
         harness = r"""
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
@@ -20,10 +24,12 @@ let script = '';
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', chunk => script += chunk);
 process.stdin.on('end', () => {
+  const ids = JSON.parse(process.argv[1]);
   // Real menu geometry at 390 px, 320 px and desktop, including subpixel rounding.
   for (const [navHeight, margin] of [[54, 80], [108, 128], [57, 80]]) {
-    for (let selected = 0; selected < 4; selected++) {
-      const links = ['shashlik', 'snacks', 'bakery', 'sets'].map(id => ({
+    for (let selected = 0; selected < ids.length; selected++) {
+      const clamped = selected === ids.length - 1;
+      const links = ids.map(id => ({
         hash: '#' + id,
         current: false,
         setAttribute() { this.current = true; },
@@ -31,14 +37,14 @@ process.stdin.on('end', () => {
       }));
       const sections = links.map((link, i) => ({
         id: link.hash.slice(1),
-        getBoundingClientRect() { return {top: margin + 0.3 + (i - selected) * 1000}; }
+        getBoundingClientRect() { return {top: margin + (clamped ? 40 : 0.3) + (i - selected) * 1000}; }
       }));
       const nav = {offsetHeight: navHeight, querySelectorAll() { return links; }};
       vm.runInNewContext(script, {
-        document: {querySelector(selector) {
+        document: {documentElement: {scrollHeight: 5000}, querySelector(selector) {
           return selector === '.menu-nav' ? nav : sections.find(s => '#' + s.id === selector);
         }},
-        window: {addEventListener() {}},
+        window: {scrollY: clamped ? 4100 : 1000, innerHeight: 900, addEventListener() {}},
         location: {hostname: 'localhost'},
         getComputedStyle() { return {scrollMarginTop: margin + 'px'}; },
         requestAnimationFrame(callback) { callback(); }
@@ -49,7 +55,7 @@ process.stdin.on('end', () => {
   }
 });
 """
-        result = subprocess.run(['node', '-e', harness], input=script, text=True, capture_output=True)
+        result = subprocess.run(['node', '-e', harness, json.dumps(ids)], input=script, text=True, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 
 

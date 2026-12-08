@@ -36,6 +36,7 @@
       <a href="#sets">Сеты</a>
       <a href="#snacks">Закуски</a>
       <a href="#bakery">Выпечка</a>
+      <a href="#sauces">Соусы</a>
   </div></nav>
   <div class="wrap" id="menu">
   <section class="menu-section" id="shashlik" aria-labelledby="shashlik-title">
@@ -370,6 +371,30 @@
       </article>
     </div>
   </section>
+  <section class="menu-section" id="sauces" aria-labelledby="sauces-title">
+    <div class="section-heading"><h2 id="sauces-title">Соусы</h2><span class="section-count">2 соуса</span></div>
+    <div class="dish-grid grid-compact">
+      <!-- data-dish is reserved for cards imported from Figma. -->
+      <article class="dish">
+        <div class="dish-photo"><img src="/assets/menu/white-sauce.webp" alt="Белый соус в контейнере" width="600" height="800" loading="lazy" decoding="async"></div>
+        <div class="dish-main">
+          <h3>Белый соус</h3>
+          <dl class="dish-prices">
+            <div><dt>Порция</dt><dd><data value="50">50&nbsp;₽</data></dd></div>
+          </dl>
+        </div>
+      </article>
+      <article class="dish">
+        <div class="dish-photo"><img src="/assets/menu/red-sauce.webp" alt="Красный соус в контейнере" width="600" height="800" loading="lazy" decoding="async"></div>
+        <div class="dish-main">
+          <h3>Красный соус</h3>
+          <dl class="dish-prices">
+            <div><dt>Порция</dt><dd><data value="50">50&nbsp;₽</data></dd></div>
+          </dl>
+        </div>
+      </article>
+    </div>
+  </section>
     <aside class="order-note"><h2>Выбрали блюда?</h2><p>Позвоните — уточним заказ и договоримся о времени.</p><a href="tel:+73452217565" data-goal="call_delivery" data-place="delivery-page">+7 (3452) 21-75-65</a></aside>
   </div>
 </main>
@@ -389,6 +414,10 @@
     sections.forEach(function (section) {
       if (section.getBoundingClientRect().top <= offset) current = section;
     });
+    // The last section can land below the offset when the page runs out of scroll room.
+    if (window.scrollY > 0 && Math.ceil(window.scrollY + window.innerHeight) >= document.documentElement.scrollHeight) {
+      current = sections[sections.length - 1];
+    }
     links.forEach(function (link) {
       if (link.hash === '#' + current.id) link.setAttribute('aria-current', 'location');
       else link.removeAttribute('aria-current');
