@@ -15,7 +15,7 @@ PHOTO_DISHES = {
     'pizza-cheese', 'pizza-chicken', 'pork-loin', 'lavash-thin', 'lyulya-chicken',
 }
 PAIRED_PHOTOS = {'chicken-fillet', 'chicken-assortment', 'lamb-on-bone', 'pork-neck', 'pork-ribs',
-                 'chicken-wings', 'lyulya-pork-beef', 'lyulya-beef-lamb', 'pork-loin'}
+                 'chicken-wings', 'lyulya-pork-beef', 'lyulya-beef-lamb', 'pork-loin', 'lyulya-chicken'}
 
 
 class MenuParser(HTMLParser):
@@ -64,7 +64,7 @@ class DeliveryPhotosTest(unittest.TestCase):
             'salmon-steak': [('150', 'salmon-steak.webp'), ('750', None)],
             'lyulya-pork-beef': [('200', 'lyulya-pork-beef-200g.webp'), ('1000', 'lyulya-pork-beef-1kg.webp')],
             'lyulya-beef-lamb': [('200', 'lyulya-beef-lamb.webp'), ('1000', 'lyulya-beef-lamb-1kg.webp')],
-            'lyulya-chicken': [('200', 'lyulya-chicken-200g.webp'), ('1000', None)],
+            'lyulya-chicken': [('200', 'lyulya-chicken-200g.webp'), ('1000', 'lyulya-chicken-1kg.webp')],
         }
         self.assertEqual({dish for dish, portions in menu.portions.items() if portions}, set(expected))
         for dish, portions in expected.items():
