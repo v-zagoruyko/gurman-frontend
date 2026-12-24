@@ -201,10 +201,10 @@ function summary(line) {
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, line + '\n');
 }
 
-async function audit(page, path, device) {
+async function audit(page, path, device, round) {
   const config = device === 'desktop' ? desktopConfig : undefined;
   const { lhr, report } = await lighthouse(origin + path, { output: 'html', blockedUrlPatterns }, config, page);
-  const name = `${path === '/' ? 'home' : 'delivery'}-${device}`;
+  const name = `${path === '/' ? 'home' : 'delivery'}-${device}-${round}`;
   writeFileSync(`reports/${name}.html`, report);
   writeFileSync(`reports/${name}.json`, JSON.stringify(lhr));
   assert.ok(!lhr.runtimeError, lhr.runtimeError?.message);
@@ -213,25 +213,33 @@ async function audit(page, path, device) {
   const lcp = (lhr.audits['largest-contentful-paint'].numericValue / 1000).toFixed(2);
   const tbt = Math.round(lhr.audits['total-blocking-time'].numericValue);
   const cls = lhr.audits['cumulative-layout-shift'].numericValue.toFixed(3);
-  summary(`| ${path} | ${device} | ${scores.join(' | ')} | ${lcp} | ${tbt} | ${cls} |`);
+  console.log(name, 'scores', ...scores, 'LCP', lcp, 'TBT', tbt, 'CLS', cls);
+  if (tbt > 200) console.log(name, 'long tasks', lhr.audits['long-tasks']?.details?.items?.slice(0, 3));
   for (const key of ['performance', 'accessibility', 'best-practices', 'seo']) {
     const failed = lhr.categories[key].auditRefs.filter(ref => ref.weight && lhr.audits[ref.id].score === 0);
     if (failed.length) console.log(name, key, failed.map(ref => ref.id).join(', '));
   }
-  if (scores[0] < 90) console.warn(`::warning::${name} Lighthouse performance ${scores[0]}/100`);
+  return [...scores, lcp, tbt, cls];
 }
 
 const pdfs = { '/': await checkMenu('banquet'), '/delivery/': await checkMenu('delivery') };
 const browser = await puppeteer.launch({ channel: 'chrome' });
 try {
-  summary('## Lighthouse · локальный Nginx без внешнего счётчика\n');
+  summary('## Lighthouse · медианы трёх прогонов на Nginx без внешнего счётчика\n');
   summary('| Страница | Устройство | Скорость | Доступность | Практики | SEO | LCP, с | TBT, мс | CLS |');
   summary('|---|---|---:|---:|---:|---:|---:|---:|---:|');
   for (const path of ['/', '/delivery/']) {
     for (const device of ['mobile', 'desktop']) {
-      const page = await browser.newPage();
-      await audit(page, path, device);
-      await page.close();
+      // A shared runner may stall briefly. Keep every report and summarize each metric separately.
+      const runs = [];
+      for (let round = 1; round <= 3; round++) {
+        const context = await browser.createBrowserContext();
+        runs.push(await audit(await context.newPage(), path, device, round));
+        await context.close();
+      }
+      const medians = runs[0].map((_, i) => runs.map(row => row[i]).sort((a, b) => a - b)[1]);
+      summary(`| ${path} | ${device} | ${medians.join(' | ')} |`);
+      if (medians[0] < 90) console.warn(`::warning::${path} ${device} Lighthouse performance ${medians[0]}/100`);
     }
   }
   for (const path of ['/', '/delivery/']) {
