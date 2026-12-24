@@ -1,0 +1,45 @@
+name: Check site and Lighthouse
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: performance-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: Build and serve the production image
+        run: |
+          docker build --tag gurman-preview .
+          docker run --detach --name preview --publish 127.0.0.1:8089:80 gurman-preview
+          curl --retry 8 --retry-all-errors --retry-delay 1 --fail -sSo /dev/null http://127.0.0.1:8089/
+
+      - name: Check PDF releases, mobile and desktop layouts, and Lighthouse
+        run: |
+          cp scripts/check_site.mjs "$RUNNER_TEMP/"
+          cd "$RUNNER_TEMP"
+          npm install --ignore-scripts --no-save --no-audit --no-fund lighthouse@13.8.0 puppeteer-core@26.1.0
+          node check_site.mjs
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: lighthouse
+          path: ${{ runner.temp }}/reports/
+          retention-days: 14
+          if-no-files-found: warn

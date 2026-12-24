@@ -26,10 +26,12 @@ process.stdin.on('data', chunk => script += chunk);
 process.stdin.on('end', () => {
   const ids = JSON.parse(process.argv[1]);
   // Real menu geometry at 390 px, 320 px and desktop, including subpixel rounding.
-  for (const [navHeight, margin] of [[54, 80], [108, 128], [57, 80]]) {
+  for (const [navHeight, margin] of [[58, 61], [73, 76], [108, 128]]) {
     for (let selected = 0; selected < ids.length; selected++) {
       const clamped = selected === ids.length - 1;
-      const links = ids.map(id => ({
+      const links = ids.map((id, i) => ({
+        offsetWidth: 80,
+        getBoundingClientRect() { return {left: i * 100}; },
         hash: '#' + id,
         current: false,
         setAttribute() { this.current = true; },
@@ -39,16 +41,23 @@ process.stdin.on('end', () => {
         id: link.hash.slice(1),
         getBoundingClientRect() { return {top: margin + (clamped ? 40 : 0.3) + (i - selected) * 1000}; }
       }));
-      const nav = {offsetHeight: navHeight, querySelectorAll() { return links; }};
+      const nav = {
+        offsetHeight: navHeight, clientWidth: 320, scrollWidth: 600, scrollLeft: 0,
+        getBoundingClientRect() { return {left: 0}; },
+        scrollTo({left}) { this.scrollLeft = left; },
+        querySelectorAll() { return links; }
+      };
       vm.runInNewContext(script, {
         document: {documentElement: {scrollHeight: 5000}, querySelector(selector) {
           return selector === '.menu-nav' ? nav : sections.find(s => '#' + s.id === selector);
         }},
-        window: {scrollY: clamped ? 4100 : 1000, innerHeight: 900, addEventListener() {}},
+        window: {scrollY: clamped ? 4100 : 1000, innerHeight: 900, addEventListener() {},
+          matchMedia() { return {matches: true}; }},
         location: {hostname: 'localhost'},
         getComputedStyle() { return {scrollMarginTop: margin + 'px'}; },
         requestAnimationFrame(callback) { callback(); }
       });
+      assert.ok(selected * 100 - nav.scrollLeft + 80 <= nav.clientWidth, 'Current tab is outside viewport');
       assert.equal(links.find(link => link.current).hash, links[selected].hash,
         `nav=${navHeight}, margin=${margin}, selected=${selected}`);
     }
