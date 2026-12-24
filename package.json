@@ -1,0 +1,11 @@
+{
+  "name": "gurman-menu-cover",
+  "private": true,
+  "scripts": {
+    "build": "esbuild scripts/book-3d.js --bundle --minify --format=esm --outfile=assets/book-3d.js"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "three": "0.186.1"
+  }
+}

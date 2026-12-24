@@ -7,3 +7,7 @@ refs/
 .agents/
 /AGENTS.md
 /motion/
+/files/pages/
+
+/node_modules/
+/assets/book-3d.js

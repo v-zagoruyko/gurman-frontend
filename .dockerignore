@@ -7,3 +7,7 @@ README.md
 .DS_Store
 docs
 files/menu.pdf
+files/pages
+
+node_modules
+assets/book-3d.js

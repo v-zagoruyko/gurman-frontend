@@ -94,7 +94,16 @@ class DeliveryPhotosTest(unittest.TestCase):
                 photo = ROOT / menu.dishes[dish][0]['src'].lstrip('/')
                 self.assertEqual(sha256(photo.read_bytes()).hexdigest(), digest)
 
-    def test_identified_dishes_have_local_lazy_photos(self):
+    def test_only_the_first_card_loads_eagerly(self):
+        menu = MenuParser()
+        menu.feed((ROOT / 'delivery/index.html').read_text())
+        first = next(iter(menu.dishes))
+        self.assertEqual(menu.dishes[first][0].get('fetchpriority'), 'high')
+        for dish, photos in menu.dishes.items():
+            for photo in photos:
+                self.assertEqual(photo.get('loading'), 'eager' if dish == first else 'lazy', photo['src'])
+
+    def test_identified_dishes_have_local_photos(self):
         menu = MenuParser()
         menu.feed((ROOT / 'delivery/index.html').read_text())
         self.assertEqual(len(menu.dishes), 29)
@@ -108,7 +117,6 @@ class DeliveryPhotosTest(unittest.TestCase):
                     self.assertTrue(path.is_file(), str(path))
                     self.assertLess(path.stat().st_size, 150_000)
                     self.assertTrue(img.get('alt'))
-                    self.assertEqual(img.get('loading'), 'lazy')
                     self.assertEqual(img.get('decoding'), 'async')
                     self.assertGreater(int(img['width']), 0)
                     self.assertGreater(int(img['height']), 0)
