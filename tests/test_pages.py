@@ -3,11 +3,14 @@ from html.parser import HTMLParser
 import json
 from pathlib import Path
 import re
+from tempfile import TemporaryDirectory
 import unittest
 from urllib.parse import urlsplit
 from xml.etree import ElementTree
 
 from PIL import Image
+
+from scripts import dish_thumbnails
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -72,6 +75,29 @@ class PageTests(unittest.TestCase):
         self.assertEqual(sections, [a['id'] for a in self.pickup.select('section') if 'id' in a])
         phones = {a['href'][4:] for a in self.home.select('a') if a['href'].startswith('tel:')}
         self.assertEqual(phones, {re.sub(r'[ -]', '', tel) for tel in restaurant['telephone']})
+
+    def test_responsive_images_keep_originals_and_release_markup(self):
+        with TemporaryDirectory() as directory:
+            output = Path(directory)
+            dish_thumbnails.build(ROOT, output)
+            optimized = (output / 'index.html').read_text(encoding='utf-8')
+            # Only srcset and sizes may differ from the Figma-synced source.
+            stripped = re.sub(r' srcset="[^"]+" sizes="[^"]+"', '', optimized)
+            self.assertEqual(stripped, self.pickup.html)
+            rendered = Page(directory)
+            for image in rendered.select('img'):
+                src = image['src']
+                if not src.startswith('/assets/menu/'):
+                    continue
+                with Image.open(ROOT / src.lstrip('/')) as original:
+                    if original.width <= 380:
+                        continue
+                    small, full = image['srcset'].split(', ')
+                    self.assertEqual(full, f'{src} {original.width}w')
+                    with Image.open(output / small.split()[0].lstrip('/')) as thumbnail:
+                        self.assertEqual(thumbnail.width, 380)
+                        self.assertEqual(thumbnail.format, 'WEBP')
+                        thumbnail.verify()
 
     def test_anchor_and_asset_targets(self):
         symbols = {element.get('id') for element in ElementTree.parse(ROOT / 'assets/icons.svg').iter()}

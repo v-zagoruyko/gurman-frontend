@@ -161,8 +161,10 @@ async function checkLayout(page, path, width) {
   await click('[data-reader]');
   await page.waitForFunction(() => document.querySelector('dialog.viewer[open] .view-image img')?.naturalWidth > 0);
   if (path === '/') {
-    await page.keyboard.press('ArrowRight');
-    await page.waitForFunction(() => document.querySelector('.view-image img').alt === 'Страница 2');
+    if (await page.$('.view-pages:not([hidden])')) {
+      await page.keyboard.press('ArrowRight');
+      await page.waitForFunction(() => document.querySelector('.view-image img').alt === 'Страница 2');
+    }
     await click('[data-zoom]');
     await page.waitForSelector('.view-image.zoomed');
   }
@@ -170,6 +172,15 @@ async function checkLayout(page, path, width) {
   await page.waitForSelector('dialog.viewer[open]', { hidden: true });
   if (width === 390) await checkGoals(page, path, pdfs[path]);
   if (path === '/delivery/') {
+    const photo = await page.$eval('.zoom-photo img', img => ({ original: img.src, displayed: img.currentSrc }));
+    if (width === 390) assert.match(photo.displayed, /\/assets\/thumbs\//);
+    await click('.zoom-photo');
+    await page.waitForFunction(url => {
+      const img = document.querySelector('dialog.viewer[open] img');
+      return img?.naturalWidth > 0 && img.src === url;
+    }, {}, photo.original);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('dialog.viewer[open]', { hidden: true });
     await click('.counter button:last-of-type');
     await page.hover('.bag-btn');
     const contrast = await page.$eval('.bag-btn', el => {
