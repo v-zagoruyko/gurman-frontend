@@ -33,7 +33,6 @@
     el.innerHTML = markup;
     el.querySelector('[data-close]').addEventListener('click', () => el.close());
     el.addEventListener('click', event => { if (event.target === el) el.close(); });
-    document.body.append(el);
     return el;
   }
 
@@ -73,6 +72,7 @@
       input.hidden = true;
       input.value = url;
       copy.innerHTML = icon('copy') + 'Скопировать ссылку';
+      document.body.append(share);
       share.showModal();
     });
   });
@@ -111,6 +111,8 @@
   const image = find('img');
   const pages = find('.view-pages');
   const download = find('a');
+  // A photo can be opened before the reader, when no PDF action is visible.
+  download.href = document.querySelector('[data-reader]').href;
   const caption = find('.view-bottom > span');
   let list = [], page = 0, pending;
 
@@ -161,6 +163,7 @@
       original.innerHTML = icon('file-text') + 'Открыть PDF';
       caption.append(original);
     }
+    document.body.append(viewer);
     viewer.showModal();
   }
 
@@ -175,6 +178,7 @@
     if (viewer.open) status(download.hidden ? 'Не удалось загрузить фото.' : 'Не удалось загрузить страницу. Откройте оригинал PDF.');
   });
   viewer.addEventListener('close', () => {
+    if (viewer.open) return;
     pending?.abort();
     image.removeAttribute('src');
     list = [];
